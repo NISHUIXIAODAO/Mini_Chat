@@ -181,7 +181,6 @@ export default function ChatPage() {
 
     setMessages((current) => [...current, payload]);
     setMessageText("");
-    socketRef.current?.sendMessage(payload);
 
     const response = await apiPost("/chat/sendMessage", payload);
     if (response.code !== 200) {

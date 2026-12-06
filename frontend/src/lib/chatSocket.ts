@@ -1,4 +1,4 @@
-import type { ChatMessage } from "./api";
+import { apiPost, type ChatMessage } from "./api";
 
 type Callback<T> = (data: T) => void;
 
@@ -9,6 +9,7 @@ export class ChatSocket {
   private readonly maxReconnectAttempts = 5;
   private readonly reconnectInterval = 3000;
   private readonly heartbeatInterval = 30000;
+  private connecting = false;
 
   private chatCallbacks: Callback<ChatMessage>[] = [];
   private noticeCallbacks: Callback<ChatMessage>[] = [];
@@ -22,22 +23,45 @@ export class ChatSocket {
     private readonly userId: string,
   ) {}
 
-  connect() {
-    if (this.socket?.readyState === WebSocket.OPEN) {
+  async connect() {
+    if (this.connecting || this.socket?.readyState === WebSocket.OPEN) {
       return;
     }
 
     this.manualClose = false;
-    const wsUrl = `ws://${window.location.hostname}:5051/ws?token=${encodeURIComponent(this.token)}`;
-    this.socket = new WebSocket(wsUrl);
-    this.socket.onopen = () => this.handleOpen();
-    this.socket.onmessage = (event) => this.handleMessage(event);
-    this.socket.onclose = () => this.handleClose();
-    this.socket.onerror = () => this.emitStatus(false);
+    this.connecting = true;
+
+    try {
+      const response = await apiPost<{ ticket: string }>("/userInfo/ws-ticket");
+      if (response.code !== 200 || !response.data?.ticket) {
+        throw new Error(response.message || response.msg || "获取 WebSocket 连接票据失败");
+      }
+      if (this.manualClose) {
+        this.connecting = false;
+        return;
+      }
+
+      const wsProtocol = window.location.protocol === "https:" ? "wss" : "ws";
+      const configuredBase = import.meta.env.VITE_WS_URL?.trim();
+      const wsBase = configuredBase || `${wsProtocol}://${window.location.hostname}:5051`;
+      const wsPath = wsBase.endsWith("/ws") ? wsBase : `${wsBase.replace(/\/$/, "")}/ws`;
+      const wsUrl = `${wsPath}?ticket=${encodeURIComponent(response.data.ticket)}`;
+      this.socket = new WebSocket(wsUrl);
+      this.socket.onopen = () => this.handleOpen();
+      this.socket.onmessage = (event) => this.handleMessage(event);
+      this.socket.onclose = () => this.handleClose();
+      this.socket.onerror = () => this.emitStatus(false);
+    } catch (error) {
+      this.connecting = false;
+      console.error("创建 WebSocket 连接失败:", error);
+      this.emitStatus(false);
+      this.scheduleReconnect();
+    }
   }
 
   disconnect() {
     this.manualClose = true;
+    this.connecting = false;
     this.stopHeartbeat();
     this.socket?.close();
     this.socket = null;
@@ -45,20 +69,6 @@ export class ChatSocket {
 
   isConnected() {
     return this.socket?.readyState === WebSocket.OPEN;
-  }
-
-  sendMessage(message: ChatMessage) {
-    if (!this.isConnected()) {
-      return false;
-    }
-    this.socket?.send(
-      JSON.stringify({
-        ...message,
-        sendUserId: message.sendUserId || this.userId,
-        sendTime: message.sendTime || Date.now(),
-      }),
-    );
-    return true;
   }
 
   onChatMessage(callback: Callback<ChatMessage>) {
@@ -82,6 +92,7 @@ export class ChatSocket {
   }
 
   private handleOpen() {
+    this.connecting = false;
     this.reconnectAttempts = 0;
     this.emitStatus(true);
     this.startHeartbeat();
@@ -111,16 +122,21 @@ export class ChatSocket {
   }
 
   private handleClose() {
+    this.connecting = false;
     this.emitStatus(false);
     this.stopHeartbeat();
     if (this.manualClose) {
       return;
     }
-    if (this.reconnectAttempts >= this.maxReconnectAttempts) {
+    this.scheduleReconnect();
+  }
+
+  private scheduleReconnect() {
+    if (this.manualClose || this.reconnectAttempts >= this.maxReconnectAttempts) {
       return;
     }
     this.reconnectAttempts += 1;
-    window.setTimeout(() => this.connect(), this.reconnectInterval);
+    window.setTimeout(() => void this.connect(), this.reconnectInterval);
   }
 
   private startHeartbeat() {
