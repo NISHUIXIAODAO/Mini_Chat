@@ -3,6 +3,7 @@ package com.easychat.config;
 import lombok.extern.slf4j.Slf4j;
 import org.redisson.Redisson;
 import org.redisson.api.RedissonClient;
+import org.redisson.codec.JsonJacksonCodec;
 import org.redisson.config.Config;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -27,6 +28,7 @@ public class RedisConfig {
     public RedissonClient redissonClient(){
         try{
             Config config = new Config();
+            config.setCodec(new JsonJacksonCodec());
             config.useSingleServer().setAddress("redis://" + redisHost + ":" + redisPort);
             //todo 这里要加上setPassword()给Redisson也配置上密码，不然后面test请求会报错
             return Redisson.create(config);

@@ -188,10 +188,12 @@ jwt.expiration-millis=${JWT_EXPIRATION_MILLIS:86400000}
 WebSocket 地址：
 
 ```text
-ws://localhost:5051/ws?token=<jwt>
+ws://localhost:5051/ws?ticket=<one-time-ticket>
 ```
 
-前端登录后会自动建立 WebSocket 连接，用于实时接收聊天消息、系统通知和好友申请通知。
+React 前端登录后会先调用 `/api/userInfo/ws-ticket` 获取一次性票据，再建立 WebSocket 连接，用于实时接收聊天消息、系统通知和好友申请通知。消息正文通过 HTTP `/api/chat/sendMessage` 保存，WebSocket 只负责推送。
+
+开发环境默认连接当前主机的 `5051` 端口；部署在反向代理或其他地址时，可通过前端环境变量 `VITE_WS_URL` 覆盖 WebSocket 基地址（例如 `wss://chat.example.com` 或 `wss://chat.example.com/ws`）。
 
 ## 注意事项
 
@@ -199,7 +201,7 @@ ws://localhost:5051/ws?token=<jwt>
 - `documents/`、`frontend/dist/`、`frontend/node_modules/`、`target/` 等本地文档或构建产物已加入 `.gitignore`。
 - `.gitignore` 不会自动取消已被 Git 跟踪的文件。如果某些文件已经进入版本库，需要使用 `git rm --cached` 取消跟踪。
 - 邮件验证码使用 `spring.mail.*` 配置，实际运行注册验证码功能前需要确认邮箱授权码有效。
-- 旧版静态页面仍保留在 `src/main/resources/static`，当前推荐使用 `frontend/` 下的 React 前端。
+- 前端统一使用 `frontend/` 下的 React 页面，旧版静态页面已移除。
 
 ## 基本使用流程
 
